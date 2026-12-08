@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { signup } from '@/app/actions';
 import { Msg } from '@/components/Shell';
+import { LogoFull } from '@/components/Logo';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,6 +9,7 @@ export default async function Signup({ searchParams }: { searchParams: Promise<{
   const { msg } = await searchParams;
   return (
     <div className="auth card">
+      <LogoFull />
       <h1>Create your account</h1>
       <p className="muted">One workspace per agency or business. Add client profiles after signing up.</p>
       <Msg msg={msg} />
