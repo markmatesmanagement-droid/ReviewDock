@@ -36,7 +36,7 @@ export async function currentUser() {
   if (!id || !sig || sign(id) !== sig) return null;
   return one(
     `select u.id, u.email, u.name, u.role, u.org_id, o.name as org_name, o.brand_name, o.brand_color, o.logo_url,
-            o.custom_domain, o.from_name, o.from_email
+            o.custom_domain, o.from_name, o.from_email, o.cta_bg, o.cta_text, o.cta_radius, o.cta_label
      from users u join orgs o on o.id = u.org_id where u.id = $1`, [id]);
 }
 export async function requireUser() {

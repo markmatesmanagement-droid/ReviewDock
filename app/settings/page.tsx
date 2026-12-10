@@ -1,6 +1,7 @@
 import { requireUser } from '@/lib/auth';
 import Shell, { Msg } from '@/components/Shell';
-import { saveBrand } from '@/app/actions';
+import { saveBrand, saveEmailStyle } from '@/app/actions';
+import CtaFields from '@/components/CtaFields';
 import { appUrl } from '@/lib/util';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <div><label>Email sender address</label><input name="from_email" defaultValue={user.from_email || ''} placeholder="reviews@yourdomain.com" /></div>
           </div>
           <p><button>Save</button></p>
+        </form>
+      </div>
+      <div className="card">
+        <h2>Email button</h2>
+        <p className="muted small">Review request emails are sent as branded HTML with one call to action button. Choose how it looks.</p>
+        <form action={saveEmailStyle}>
+          <CtaFields bg={user.cta_bg || '#2563eb'} color={user.cta_text || '#ffffff'} radius={user.cta_radius ?? 8} label={user.cta_label || 'Leave a review'} />
+          <p><button>Save button style</button></p>
         </form>
       </div>
       <div className="card small">

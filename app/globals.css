@@ -45,3 +45,9 @@ pre,code { background:#f1f5f9; border-radius:6px; font-size:12.5px; } pre { padd
 .fun .or { color:var(--mute); margin:16px 0 6px; font-size:13px; }
 .fun form { text-align:left; } .powered { margin-top:18px; font-size:12px; color:var(--mute); }
 .wd { padding:14px; font-family:system-ui,sans-serif; } .wd .rv { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; background:#fff; }
+.npspick { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:16px 0 4px; }
+.npspick button { background:#fff; color:var(--ink); border:1px solid #cbd5e1; min-width:38px; padding:9px 0; } .npspick button.on, .npspick button:hover { background:var(--brand); color:#fff; border-color:var(--brand); }
+.npslbl { display:flex; justify-content:space-between; margin-bottom:10px; }
+.thumbpick { display:flex; justify-content:center; gap:18px; margin:16px 0; }
+.thumbpick button { background:#fff; border:2px solid #cbd5e1; font-size:38px; line-height:1; padding:10px 18px; border-radius:14px; } .thumbpick button.on, .thumbpick button:hover { border-color:var(--brand); background:#eff6ff; }
+.staff { max-width:640px; margin:30px auto; }

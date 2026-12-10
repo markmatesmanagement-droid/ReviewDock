@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { q, one } from '@/lib/db';
 import { hashPassword, verifyPassword, startSession, endSession, requireUser, requireProfile } from '@/lib/auth';
 import { slugify, token, csvRows, DEFAULT_STEPS } from '@/lib/util';
-import { createRequests, tick, syncGoogle, ensureTemplate } from '@/lib/core';
+import { createRequests, tick, syncGoogle, ensureTemplate, ensureStaff, runAutomation } from '@/lib/core';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const back = (id: string, tab: string, msg?: string) =>
@@ -68,6 +68,25 @@ export async function saveProfile(f: FormData) {
       s(f, 'subline') || '', s(f, 'layout') || 'classic']);
   back(id, 'funnel', 'Saved');
 }
+export async function saveFeedbackSettings(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const type = ['stars', 'nps', 'thumbs'].includes(s(f, 'rating_type')) ? s(f, 'rating_type') : 'stars';
+  const max = type === 'nps' ? 10 : 5;
+  const min = type === 'nps' ? 0 : 1;
+  let pos = Math.round(Number(s(f, 'positive_min')));
+  if (type === 'thumbs') pos = 5;
+  if (!Number.isFinite(pos)) pos = type === 'nps' ? 9 : 4;
+  pos = Math.max(min, Math.min(max, pos));
+  const method = ['email', 'sms', 'both'].includes(s(f, 'send_method')) ? s(f, 'send_method') : 'email';
+  await q(
+    `update profiles set rating_type=$2, positive_min=$3, ask_phone=$4, ask_job=$5, job_label=$6, consent_box=$7, show_contact=$8, repeat_days=$9, send_method=$10, review_reminder_hours=$11, same_tab=$12, copy_review=$13 where id=$1`,
+    [id, type, pos, f.get('ask_phone') === 'on', f.get('ask_job') === 'on', s(f, 'job_label') || 'Order or invoice number',
+      f.get('consent_box') === 'on', f.get('show_contact') === 'on',
+      Math.max(0, Math.min(365, Math.round(Number(s(f, 'repeat_days'))) || 0)), method,
+      Math.max(0, Math.min(720, Math.round(Number(s(f, 'review_reminder_hours'))) || 0)), f.get('same_tab') === 'on', f.get('copy_review') === 'on']);
+  back(id, 'funnel', 'Feedback settings saved');
+}
 export async function deleteProfile(f: FormData) {
   const id = s(f, 'id');
   await requireProfile(id);
@@ -93,11 +112,19 @@ export async function deleteSiteLink(f: FormData) {
 /* ---------- contacts & requests ---------- */
 export async function addContact(f: FormData) {
   const id = s(f, 'id');
-  await requireProfile(id);
+  const { profile } = await requireProfile(id);
   if (!s(f, 'email') && !s(f, 'phone')) back(id, 'requests', 'Add an email or a phone number');
-  await q(`insert into contacts (profile_id, name, email, phone, tags, sms_opt_in, unsub_token) values ($1,$2,$3,$4,$5,$6,$7)`,
+  const c = await one(`insert into contacts (profile_id, name, email, phone, tags, sms_opt_in, unsub_token, job_id, notes, employee, service) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
     [id, s(f, 'name') || null, s(f, 'email').toLowerCase() || null, s(f, 'phone') || null, s(f, 'tags') || null,
-      f.get('sms_opt_in') === 'on', token(12)]);
+      f.get('sms_opt_in') === 'on', token(12), s(f, 'job_id') || null, s(f, 'notes') || null, s(f, 'employee') || null, s(f, 'service') || null]);
+  await ensureStaff(id, s(f, 'employee'));
+  if (f.get('send_now') === 'on') {
+    const method = profile.send_method || 'email';
+    if (method !== 'sms') await createRequests(id, [c.id], 'email', 'manual');
+    if (method !== 'email') await createRequests(id, [c.id], 'sms', 'manual');
+    await tick();
+    back(id, 'requests', 'Contact added and request sent');
+  }
   back(id, 'requests', 'Contact added');
 }
 export async function importContacts(f: FormData) {
@@ -109,8 +136,9 @@ export async function importContacts(f: FormData) {
     const email = (r.email || '').toLowerCase(), phone = r.phone || '';
     if (!email && !phone) continue;
     if (email && await one('select 1 from contacts where profile_id=$1 and email=$2', [id, email])) continue;
-    await q(`insert into contacts (profile_id, name, email, phone, tags, sms_opt_in, unsub_token) values ($1,$2,$3,$4,$5,$6,$7)`,
-      [id, r.name || null, email || null, phone || null, r.tags || null, /^(y|yes|true|1)$/i.test(r.sms_opt_in || ''), token(12)]);
+    await q(`insert into contacts (profile_id, name, email, phone, tags, sms_opt_in, unsub_token, job_id, notes, employee, service) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [id, r.name || null, email || null, phone || null, r.tags || null, /^(y|yes|true|1)$/i.test(r.sms_opt_in || ''), token(12), r.job_id || null, r.notes || null, r.employee || null, r.service || null]);
+    await ensureStaff(id, r.employee);
     n++;
   }
   back(id, 'requests', `Imported ${n} contact(s). Duplicates by email were skipped.`);
@@ -196,4 +224,113 @@ export async function syncGoogleAction(f: FormData) {
   await requireProfile(id);
   const r = await syncGoogle(id);
   back(id, 'reviews', r.msg);
+}
+
+/* ---------- staff, QR codes, email style, notifications, kiosk ---------- */
+export async function addStaff(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const name = s(f, 'name');
+  if (!name) back(id, 'requests', 'Enter a name');
+  await ensureStaff(id, name);
+  if (s(f, 'department')) await q('update staff set department=$3 where profile_id=$1 and lower(name)=lower($2)', [id, name, s(f, 'department')]);
+  back(id, 'requests', 'Staff member saved');
+}
+export async function removeStaff(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('delete from staff where id=$1 and profile_id=$2', [s(f, 'staff_id'), id]);
+  back(id, 'requests', 'Staff member removed');
+}
+export async function saveEmailStyle(f: FormData) {
+  const u = await requireUser();
+  const hex = (v: string, d: string) => (/^#[0-9a-f]{6}$/i.test(v) ? v : d);
+  await q('update orgs set cta_bg=$2, cta_text=$3, cta_radius=$4, cta_label=$5 where id=$1',
+    [u.org_id, hex(s(f, 'cta_bg'), '#2563eb'), hex(s(f, 'cta_text'), '#ffffff'),
+      Math.max(0, Math.min(40, Math.round(Number(s(f, 'cta_radius'))) || 0)), s(f, 'cta_label').slice(0, 40) || 'Leave a review']);
+  redirect('/settings?msg=Email button style saved');
+}
+export async function saveNotifications(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const sum = ['off', 'daily', 'weekly', 'monthly'].includes(s(f, 'notify_summary')) ? s(f, 'notify_summary') : 'off';
+  await q('update profiles set notify_email=$2, notify_instant=$3, notify_summary=$4 where id=$1',
+    [id, s(f, 'notify_email') || null, f.get('notify_instant') === 'on', sum]);
+  back(id, 'tools', 'Notification settings saved');
+}
+export async function moveSiteLink(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  // Renumber first so duplicate sort values can never block a swap.
+  const rows = await q('select id from site_links where profile_id=$1 order by sort, id', [id]);
+  const ids = rows.map((r: any) => r.id);
+  const i = ids.indexOf(s(f, 'link_id'));
+  const j = s(f, 'dir') === 'up' ? i - 1 : i + 1;
+  if (i >= 0 && j >= 0 && j < ids.length) [ids[i], ids[j]] = [ids[j], ids[i]];
+  for (let k = 0; k < ids.length; k++) await q('update site_links set sort=$2 where id=$1', [ids[k], k + 1]);
+  back(id, 'funnel', 'Order updated');
+}
+export async function createQr(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const label = s(f, 'label') || s(f, 'employee') || s(f, 'department') || 'QR code';
+  await q('insert into qr_codes (profile_id, code, label, department, employee) values ($1,$2,$3,$4,$5)',
+    [id, token(8), label, s(f, 'department') || null, s(f, 'employee') || null]);
+  back(id, 'tools', 'QR code created');
+}
+export async function deleteQr(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('delete from qr_codes where id=$1 and profile_id=$2', [s(f, 'qr_id'), id]);
+  back(id, 'tools', 'QR code deleted');
+}
+export async function saveKiosk(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const mode = (k: string, d: string) => (['off', 'optional', 'required'].includes(s(f, k)) ? s(f, k) : d);
+  const fields = { first_name: mode('k_first', 'optional'), last_name: mode('k_last', 'off'), email: mode('k_email', 'optional'), sms: mode('k_sms', 'optional') };
+  await q('update profiles set kiosk_private=$2, kiosk_offer=$3, kiosk_fields=$4::jsonb where id=$1',
+    [id, f.get('kiosk_private') === 'on', s(f, 'kiosk_offer').slice(0, 300) || null, JSON.stringify(fields)]);
+  back(id, 'tools', 'Kiosk settings saved');
+}
+export async function regenKiosk(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('update profiles set kiosk_key=$2 where id=$1', [id, token(12)]);
+  back(id, 'tools', 'New kiosk link created. The old link no longer works if the kiosk is private.');
+}
+
+/* ---------- automations ---------- */
+export async function createAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const source = s(f, 'source') || 'custom';
+  await q(`insert into automations (profile_id, name, source, event, token, delay_hours, followups, match_field, match_value, dedupe_days) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [id, s(f, 'name') || `${source} automation`, source, s(f, 'event') || null, token(18),
+      Math.max(0, Math.min(720, Math.round(Number(s(f, 'delay_hours'))) || 0)), f.get('followups') === 'on',
+      s(f, 'match_field') || null, s(f, 'match_value') || null, Math.max(0, Math.min(365, Math.round(Number(s(f, 'dedupe_days'))) || 0))]);
+  back(id, 'automations', 'Automation created. Copy its webhook URL into your app.');
+}
+export async function toggleAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('update automations set enabled = not enabled where id=$1 and profile_id=$2', [s(f, 'aid'), id]);
+  back(id, 'automations');
+}
+export async function deleteAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('delete from automations where id=$1 and profile_id=$2', [s(f, 'aid'), id]);
+  back(id, 'automations', 'Automation deleted');
+}
+export async function testAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const auto = await one('select * from automations where id=$1 and profile_id=$2', [s(f, 'aid'), id]);
+  const email = s(f, 'email').toLowerCase();
+  if (!auto || !email) back(id, 'automations', 'Enter an email address for the test');
+  const payload: any = { email, name: 'Test Customer', status: auto.match_value ? auto.match_value.split(',')[0].trim() : undefined };
+  if (auto.match_field) payload[auto.match_field] = payload.status;
+  const r = await runAutomation(auto, payload);
+  back(id, 'automations', `Test ${r.status}: ${r.detail}`);
 }

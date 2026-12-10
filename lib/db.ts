@@ -124,6 +124,93 @@ create table if not exists reviews (
   created_at timestamptz default now(),
   unique (profile_id, site, external_id)
 );
+alter table profiles add column if not exists rating_type text default 'stars';
+alter table profiles add column if not exists positive_min int default 4;
+alter table profiles add column if not exists ask_phone boolean default false;
+alter table profiles add column if not exists ask_job boolean default false;
+alter table profiles add column if not exists job_label text default 'Order or invoice number';
+alter table profiles add column if not exists consent_box boolean default false;
+alter table profiles add column if not exists show_contact boolean default false;
+alter table profiles add column if not exists repeat_days int default 0;
+alter table profiles add column if not exists send_method text default 'email';
+alter table profiles add column if not exists review_reminder_hours int default 4;
+alter table contacts add column if not exists job_id text;
+alter table contacts add column if not exists notes text;
+alter table feedback add column if not exists phone text;
+alter table feedback add column if not exists job_id text;
+alter table messages add column if not exists kind text default 'drip';
+create table if not exists staff (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references profiles(id) on delete cascade,
+  name text not null,
+  department text,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+create table if not exists qr_codes (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references profiles(id) on delete cascade,
+  code text unique not null,
+  label text not null,
+  department text,
+  employee text,
+  created_at timestamptz default now()
+);
+create table if not exists notification_log (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid references profiles(id) on delete cascade,
+  kind text,
+  to_email text,
+  subject text,
+  body text,
+  provider text,
+  detail text,
+  created_at timestamptz default now()
+);
+alter table contacts add column if not exists employee text;
+alter table contacts add column if not exists service text;
+alter table requests add column if not exists employee text;
+alter table requests add column if not exists service text;
+alter table events add column if not exists qr_id uuid references qr_codes(id) on delete set null;
+alter table messages add column if not exists opened_at timestamptz;
+alter table messages add column if not exists clicked_at timestamptz;
+alter table orgs add column if not exists cta_bg text default '#2563eb';
+alter table orgs add column if not exists cta_text text default '#ffffff';
+alter table orgs add column if not exists cta_radius int default 8;
+alter table orgs add column if not exists cta_label text default 'Leave a review';
+alter table profiles add column if not exists notify_email text;
+alter table profiles add column if not exists notify_instant boolean default false;
+alter table profiles add column if not exists notify_summary text default 'off';
+alter table profiles add column if not exists last_summary_on date;
+alter table profiles add column if not exists same_tab boolean default false;
+alter table profiles add column if not exists kiosk_key text default substr(md5(random()::text || clock_timestamp()::text), 1, 16);
+alter table profiles add column if not exists kiosk_private boolean default false;
+alter table profiles add column if not exists kiosk_offer text;
+alter table profiles add column if not exists kiosk_fields jsonb default '{"first_name":"optional","last_name":"off","email":"optional","sms":"optional"}';
+create index if not exists events_qr_idx on events(qr_id);
+create table if not exists automations (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references profiles(id) on delete cascade,
+  name text not null,
+  source text not null default 'custom',
+  event text,
+  token text unique not null,
+  enabled boolean default true,
+  delay_hours int default 0,
+  followups boolean default true,
+  match_field text,
+  match_value text,
+  dedupe_days int default 30,
+  created_at timestamptz default now()
+);
+create table if not exists automation_runs (
+  id uuid primary key default gen_random_uuid(),
+  automation_id uuid not null references automations(id) on delete cascade,
+  status text,
+  detail text,
+  created_at timestamptz default now()
+);
+alter table profiles add column if not exists copy_review boolean default true;
 create table if not exists scans (
   id uuid primary key default gen_random_uuid(),
   org_id uuid references orgs(id) on delete set null,
