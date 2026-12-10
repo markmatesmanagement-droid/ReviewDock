@@ -84,3 +84,5 @@ export const DEFAULT_SMS = [
   { delay_hours: 0, subject: '', body: '{{business}}: thanks for your visit, {{first_name}}! Tell us how we did: {{link}} Reply STOP to opt out.' },
   { delay_hours: 72, subject: '', body: '{{business}}: a quick reminder to share your feedback: {{link}} Reply STOP to opt out.' },
 ];
+
+export const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
