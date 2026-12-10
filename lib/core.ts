@@ -263,3 +263,77 @@ export async function runSummaries() {
   }
   return sent;
 }
+
+
+/* ---------- automations (webhook triggers) ---------- */
+function walk(obj: any, cb: (k: string, v: any) => boolean, depth = 0): boolean {
+  if (!obj || typeof obj !== 'object' || depth > 5) return false;
+  for (const [k, v] of Object.entries(obj)) {
+    if (cb(k, v)) return true;
+    if (v && typeof v === 'object' && walk(v, cb, depth + 1)) return true;
+  }
+  return false;
+}
+// Finds the first string or number stored under any of the key names, at any depth.
+export function pickField(payload: any, keys: string[]): string {
+  const want = keys.map((k) => k.toLowerCase());
+  for (const k of want) {
+    let found = '';
+    walk(payload, (key, v) => {
+      if (key.toLowerCase() === k && (typeof v === 'string' || typeof v === 'number') && String(v).trim()) { found = String(v).trim(); return true; }
+      return false;
+    });
+    if (found) return found;
+  }
+  return '';
+}
+export function extractLead(payload: any) {
+  let email = pickField(payload, ['email', 'customer_email', 'contact_email', 'email_address', 'e-mail']);
+  if (!email) { // last resort: any email-looking value in the payload
+    walk(payload, (_k, v) => { if (typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) { email = v.trim(); return true; } return false; });
+  }
+  let name = pickField(payload, ['full_name', 'customer_name', 'contact_name', 'name']);
+  if (!name) name = [pickField(payload, ['first_name', 'firstname']), pickField(payload, ['last_name', 'lastname'])].filter(Boolean).join(' ');
+  return {
+    email: email.toLowerCase(), name,
+    phone: pickField(payload, ['phone', 'mobile', 'phone_number', 'customer_phone']),
+    employee: pickField(payload, ['employee', 'assigned_to', 'assignee_name']),
+    service: pickField(payload, ['service', 'product', 'product_name']) || String(payload?.line_items?.[0]?.title || ''),
+  };
+}
+
+async function logRun(autoId: string, status: string, detail: string) {
+  await q('insert into automation_runs (automation_id, status, detail) values ($1,$2,$3)', [autoId, status, detail.slice(0, 300)]);
+  return { status, detail };
+}
+
+export async function runAutomation(auto: any, payload: any) {
+  if (!auto.enabled) return logRun(auto.id, 'skipped', 'Automation is turned off');
+  if (auto.match_field && auto.match_value) {
+    const got = pickField(payload, [auto.match_field]).toLowerCase();
+    const ok = auto.match_value.split(',').map((x: string) => x.trim().toLowerCase()).filter(Boolean).includes(got);
+    if (!ok) return logRun(auto.id, 'skipped', `Filter did not match (${auto.match_field} = "${got || 'missing'}")`);
+  }
+  const lead = extractLead(payload);
+  if (!lead.email) return logRun(auto.id, 'failed', 'No email address found in the data that was sent');
+  const pid = auto.profile_id;
+  let c = await one('select id, opted_out from contacts where profile_id=$1 and email=$2', [pid, lead.email]);
+  if (c?.opted_out) return logRun(auto.id, 'skipped', `${lead.email} unsubscribed earlier`);
+  if (!c) {
+    c = await one(`insert into contacts (profile_id, name, email, phone, unsub_token, tags, employee, service) values ($1,$2,$3,$4,$5,'automation',$6,$7) returning id`,
+      [pid, lead.name || null, lead.email, lead.phone || null, token(12), lead.employee || null, lead.service || null]);
+  } else if (lead.employee || lead.service) {
+    await q('update contacts set employee=coalesce($2, employee), service=coalesce($3, service) where id=$1', [c.id, lead.employee || null, lead.service || null]);
+  }
+  await ensureStaff(pid, lead.employee);
+  const recent = await one(`select 1 from requests where contact_id=$1 and created_at > now() - ($2 || ' days')::interval limit 1`, [c.id, String(auto.dedupe_days ?? 30)]);
+  if (recent) return logRun(auto.id, 'skipped', `${lead.email} already got a request in the last ${auto.dedupe_days} days`);
+  await createRequests(pid, [c.id], 'email', `automation:${auto.source}`);
+  const r = await one('select id from requests where contact_id=$1 order by created_at desc limit 1', [c.id]);
+  if (r) {
+    if (!auto.followups) await q(`update messages set status='skipped' where request_id=$1 and step>0`, [r.id]);
+    if (auto.delay_hours > 0) await q(`update messages set due_at = due_at + ($2 || ' hours')::interval where request_id=$1`, [r.id, String(auto.delay_hours)]);
+  }
+  await tick();
+  return logRun(auto.id, 'sent', `Review request queued for ${lead.email}${auto.delay_hours > 0 ? `, sends in ${auto.delay_hours}h` : ''}`);
+}

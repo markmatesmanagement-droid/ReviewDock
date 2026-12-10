@@ -5,7 +5,7 @@ type P = {
   short: string; token: string; name: string; headline: string; subline: string; color: string; logo: string; layout: string;
   links: { id: string; label: string }[]; poweredBy: string;
   ratingType: string; positiveMin: number; askPhone: boolean; askJob: boolean; jobLabel: string; consent: boolean;
-  contactLine: string; qr?: string; sameTab?: boolean;
+  contactLine: string; qr?: string; sameTab?: boolean; copyReview?: boolean;
 };
 
 export default function Funnel(p: P) {
@@ -14,6 +14,12 @@ export default function Funnel(p: P) {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [draft, setDraft] = useState('');
+  const [copied, setCopied] = useState(false);
+  async function copyDraft() {
+    try { await navigator.clipboard.writeText(draft); } catch { /* clipboard blocked: the text stays selected for manual copy */ }
+    setCopied(true);
+  }
 
   async function pick(n: number) {
     setRating(n);
@@ -56,6 +62,14 @@ export default function Funnel(p: P) {
     </div>
   );
 
+  const copyBox = p.copyReview ? (
+    <div style={{ margin: '10px 0' }}>
+      <label>Write your review once here, then copy it</label>
+      <textarea value={draft} onChange={(e) => { setDraft(e.target.value); setCopied(false); }} placeholder="Tell others about your experience..." />
+      <p className="small muted" style={{ margin: '6px 0' }}>Copy it, then open each site below and paste it there. Each site needs you to be signed in with your own account.</p>
+      <button type="button" className="small" disabled={!draft.trim()} onClick={copyDraft}>{copied ? 'Copied! Now pick a site below' : 'Copy my review'}</button>
+    </div>
+  ) : null;
   const publicLinks = (
     <div className="sites">
       {p.links.map((l) => (
@@ -93,6 +107,7 @@ export default function Funnel(p: P) {
         <div>
           <h3 className="center">Thank you! We are glad you had a good experience.</h3>
           <p className="center muted small">Would you share it publicly? It helps other customers find us.</p>
+          {copyBox}
           {publicLinks}
           <div className="or">or tell us privately</div>
           {privateForm}

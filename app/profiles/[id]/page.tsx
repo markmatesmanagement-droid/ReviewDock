@@ -5,12 +5,13 @@ import Shell, { Msg } from '@/components/Shell';
 import * as A from '@/app/actions';
 import { SITES, siteName, appUrl, stars, fmtDate } from '@/lib/util';
 import { ensureTemplate, profileStats, npsBucket } from '@/lib/core';
+import { PRESETS, presetOf } from '@/lib/integrations';
 
 export const dynamic = 'force-dynamic';
 
 const TABS: [string, string][] = [
   ['funnel', 'Review page'], ['requests', 'Requests'], ['templates', 'Templates'], ['feedback', 'Private feedback'],
-  ['reviews', 'Reviews'], ['tools', 'Tools & widgets'], ['reports', 'Reports'],
+  ['automations', 'Automations'], ['reviews', 'Reviews'], ['tools', 'Tools & widgets'], ['reports', 'Reports'],
 ];
 
 export default async function ProfilePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<any> }) {
@@ -32,6 +33,7 @@ export default async function ProfilePage({ params, searchParams }: { params: Pr
       {tab === 'requests' && <RequestsTab p={p} hid={hid} sp={sp} />}
       {tab === 'templates' && <TemplatesTab p={p} hid={hid} />}
       {tab === 'feedback' && <FeedbackTab p={p} hid={hid} />}
+      {tab === 'automations' && <AutomationsTab p={p} hid={hid} />}
       {tab === 'reviews' && <ReviewsTab p={p} hid={hid} sp={sp} />}
       {tab === 'tools' && <ToolsTab p={p} hid={hid} />}
       {tab === 'reports' && <ReportsTab p={p} sp={sp} />}
@@ -103,6 +105,7 @@ async function FunnelTab({ p, hid }: any) {
             <label style={{ fontWeight: 400 }}><input type="checkbox" name="ask_job" defaultChecked={!!p.ask_job} /> Ask for a job, order or invoice number</label>
             <label style={{ fontWeight: 400 }}><input type="checkbox" name="consent_box" defaultChecked={!!p.consent_box} /> Show a permission checkbox to post the review and use it for marketing</label>
             <label style={{ fontWeight: 400 }}><input type="checkbox" name="show_contact" defaultChecked={!!p.show_contact} /> Show business address and phone on the review page</label>
+            <label style={{ fontWeight: 400 }}><input type="checkbox" name="copy_review" defaultChecked={p.copy_review !== false} /> Let happy customers write their review once and copy it to paste on each site</label>
             <label style={{ fontWeight: 400 }}><input type="checkbox" name="same_tab" defaultChecked={!!p.same_tab} /> Open review sites in the same tab (default is a new tab)</label>
           </p>
           <p className="muted small">Everyone sees the public review links, whatever their rating. Unhappy customers see the private form first and the public links below it.</p>
@@ -687,6 +690,89 @@ async function ReportsTab({ p, sp }: any) {
           <h3>Export CSV</h3>
           <p><a className="btn ghost small" href={`/api/export/${p.id}/reviews`}>Reviews</a> <a className="btn ghost small" href={`/api/export/${p.id}/feedback`}>Private feedback</a> <a className="btn ghost small" href={`/api/export/${p.id}/requests`}>Requests</a></p>
         </div>
+      </div>
+    </>
+  );
+}
+
+
+async function AutomationsTab({ p, hid }: any) {
+  const base = appUrl();
+  const autos = await q(
+    `select a.*, (select count(*)::int from automation_runs r where r.automation_id=a.id and r.status='sent') sent
+       from automations a where a.profile_id=$1 order by a.created_at desc`, [p.id]);
+  const runs = await q(
+    `select r.*, a.name from automation_runs r join automations a on a.id=r.automation_id where a.profile_id=$1 order by r.created_at desc limit 15`, [p.id]);
+  return (
+    <>
+      <div className="card">
+        <h2>Automations</h2>
+        <p className="muted small">Connect your CRM, shop or project tool. When a lead is updated, a task is completed or an order is fulfilled, it calls the webhook URL of an automation. The customer is added and gets the review email, followed by your follow-up emails (set on the Templates tab) until they rate, click or leave feedback.</p>
+        <p className="small">Works with {PRESETS.map((x) => x.label).join(', ')}.</p>
+      </div>
+      {autos.map((a: any) => {
+        const pr = presetOf(a.source);
+        const url = `${base}/api/hooks/${a.token}`;
+        return (
+          <div className="card" key={a.id}>
+            <div className="row" style={{ alignItems: 'start' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>{a.name} <span className={`pill ${a.enabled ? 'good' : ''}`}>{a.enabled ? 'on' : 'off'}</span> <span className="pill blue">{pr.label}</span></h3>
+                <div className="muted small">{a.event ? `Trigger: ${a.event}. ` : ''}{a.delay_hours > 0 ? `Waits ${a.delay_hours}h. ` : 'Sends right away. '}{a.followups ? 'Follow-up emails on. ' : 'No follow-ups. '}Skips customers asked in the last {a.dedupe_days} days. {a.sent} sent so far.</div>
+              </div>
+              <div className="auto" style={{ display: 'flex', gap: 6 }}>
+                <form action={A.toggleAutomation}>{hid}<input type="hidden" name="aid" value={a.id} /><button className="ghost small">{a.enabled ? 'Turn off' : 'Turn on'}</button></form>
+                <form action={A.deleteAutomation}>{hid}<input type="hidden" name="aid" value={a.id} /><button className="ghost small">Delete</button></form>
+              </div>
+            </div>
+            <label>Webhook URL (paste into {pr.label}; keep it private)</label>
+            <pre style={{ wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}>{url}</pre>
+            <details>
+              <summary className="small">How to connect {pr.label}</summary>
+              <ol className="small">{pr.steps.map((x, i) => <li key={i}>{x}</li>)}</ol>
+              {pr.note && <p className="small muted">{pr.note}</p>}
+              {a.match_field && <p className="small muted">Filter: only runs when <code>{a.match_field}</code> is one of: {a.match_value}.</p>}
+            </details>
+            <form action={A.testAutomation} className="row" style={{ marginTop: 8 }}>
+              {hid}<input type="hidden" name="aid" value={a.id} />
+              <div><input name="email" type="email" placeholder="Send a test review request to this email" /></div>
+              <div className="auto"><button className="small">Send test</button></div>
+            </form>
+          </div>
+        );
+      })}
+      <div className="card">
+        <h3>New automation</h3>
+        <form action={A.createAutomation}>
+          {hid}
+          <div className="grid g2">
+            <div><label>Name</label><input name="name" placeholder="Shopify orders fulfilled" /></div>
+            <div><label>Connect to</label>
+              <select name="source">{PRESETS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></div>
+            <div><label>Triggered when (a note for you)</label>
+              <input name="event" list="events" placeholder="Order fulfilled, Task completed, Lead updated..." />
+              <datalist id="events">{Array.from(new Set(PRESETS.flatMap((x) => x.events))).map((e) => <option key={e} value={e} />)}</datalist></div>
+            <div><label>Wait before the first email (hours)</label><input name="delay_hours" type="number" min={0} max={720} defaultValue={0} /></div>
+            <div><label>Only run when this field ... (optional)</label><input name="match_field" placeholder="status" /></div>
+            <div><label>... is one of (comma separated)</label><input name="match_value" placeholder="complete, closed" /></div>
+            <div><label>Do not ask the same person again for (days)</label><input name="dedupe_days" type="number" min={0} max={365} defaultValue={30} /></div>
+          </div>
+          <label style={{ fontWeight: 400 }}><input type="checkbox" name="followups" defaultChecked /> Send follow-up emails if the customer does not respond</label>
+          <p><button>Create automation</button></p>
+        </form>
+      </div>
+      <div className="card">
+        <h3>Recent activity</h3>
+        <table>
+          <thead><tr><th>When</th><th>Automation</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody>
+            {runs.map((r: any) => (
+              <tr key={r.id}><td>{fmtDate(r.created_at)}</td><td>{r.name}</td>
+                <td><span className={`pill ${r.status === 'sent' ? 'good' : r.status === 'failed' ? 'bad' : ''}`}>{r.status}</span></td><td>{r.detail}</td></tr>
+            ))}
+            {!runs.length && <tr><td colSpan={4} className="muted">Nothing has triggered yet.</td></tr>}
+          </tbody>
+        </table>
       </div>
     </>
   );

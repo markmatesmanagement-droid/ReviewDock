@@ -19,7 +19,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   await recordEvent(p.id, t, 'view', undefined, undefined, qr);
   return (
     <Funnel
-      short={p.short} token={t || ''} qr={qr || ''} sameTab={!!p.same_tab} name={p.name} headline={p.headline} subline={p.subline || ''}
+      short={p.short} token={t || ''} qr={qr || ''} sameTab={!!p.same_tab} copyReview={p.copy_review !== false} name={p.name} headline={p.headline} subline={p.subline || ''}
       color={p.color || p.brand_color || '#2563eb'} logo={p.logo_url || p.org_logo || ''} layout={p.layout}
       links={links.map((l: any) => ({ id: l.id, label: siteName(l.site) }))}
       poweredBy={p.brand_name ? `${p.brand_name}` : ''}

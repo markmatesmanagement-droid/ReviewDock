@@ -7,6 +7,9 @@ export const SITES: Record<string, string> = {
   yp: 'Yellow Pages',
   bbb: 'BBB',
   tripadvisor: 'Tripadvisor',
+  trustpilot: 'Trustpilot',
+  clutch: 'Clutch',
+  g2: 'G2',
   other: 'Other',
 };
 

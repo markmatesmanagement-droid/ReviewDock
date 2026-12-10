@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { q, one } from '@/lib/db';
 import { hashPassword, verifyPassword, startSession, endSession, requireUser, requireProfile } from '@/lib/auth';
 import { slugify, token, csvRows, DEFAULT_STEPS } from '@/lib/util';
-import { createRequests, tick, syncGoogle, ensureTemplate, ensureStaff } from '@/lib/core';
+import { createRequests, tick, syncGoogle, ensureTemplate, ensureStaff, runAutomation } from '@/lib/core';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const back = (id: string, tab: string, msg?: string) =>
@@ -80,11 +80,11 @@ export async function saveFeedbackSettings(f: FormData) {
   pos = Math.max(min, Math.min(max, pos));
   const method = ['email', 'sms', 'both'].includes(s(f, 'send_method')) ? s(f, 'send_method') : 'email';
   await q(
-    `update profiles set rating_type=$2, positive_min=$3, ask_phone=$4, ask_job=$5, job_label=$6, consent_box=$7, show_contact=$8, repeat_days=$9, send_method=$10, review_reminder_hours=$11, same_tab=$12 where id=$1`,
+    `update profiles set rating_type=$2, positive_min=$3, ask_phone=$4, ask_job=$5, job_label=$6, consent_box=$7, show_contact=$8, repeat_days=$9, send_method=$10, review_reminder_hours=$11, same_tab=$12, copy_review=$13 where id=$1`,
     [id, type, pos, f.get('ask_phone') === 'on', f.get('ask_job') === 'on', s(f, 'job_label') || 'Order or invoice number',
       f.get('consent_box') === 'on', f.get('show_contact') === 'on',
       Math.max(0, Math.min(365, Math.round(Number(s(f, 'repeat_days'))) || 0)), method,
-      Math.max(0, Math.min(720, Math.round(Number(s(f, 'review_reminder_hours'))) || 0)), f.get('same_tab') === 'on']);
+      Math.max(0, Math.min(720, Math.round(Number(s(f, 'review_reminder_hours'))) || 0)), f.get('same_tab') === 'on', f.get('copy_review') === 'on']);
   back(id, 'funnel', 'Feedback settings saved');
 }
 export async function deleteProfile(f: FormData) {
@@ -298,4 +298,39 @@ export async function regenKiosk(f: FormData) {
   await requireProfile(id);
   await q('update profiles set kiosk_key=$2 where id=$1', [id, token(12)]);
   back(id, 'tools', 'New kiosk link created. The old link no longer works if the kiosk is private.');
+}
+
+/* ---------- automations ---------- */
+export async function createAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const source = s(f, 'source') || 'custom';
+  await q(`insert into automations (profile_id, name, source, event, token, delay_hours, followups, match_field, match_value, dedupe_days) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [id, s(f, 'name') || `${source} automation`, source, s(f, 'event') || null, token(18),
+      Math.max(0, Math.min(720, Math.round(Number(s(f, 'delay_hours'))) || 0)), f.get('followups') === 'on',
+      s(f, 'match_field') || null, s(f, 'match_value') || null, Math.max(0, Math.min(365, Math.round(Number(s(f, 'dedupe_days'))) || 0))]);
+  back(id, 'automations', 'Automation created. Copy its webhook URL into your app.');
+}
+export async function toggleAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('update automations set enabled = not enabled where id=$1 and profile_id=$2', [s(f, 'aid'), id]);
+  back(id, 'automations');
+}
+export async function deleteAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  await q('delete from automations where id=$1 and profile_id=$2', [s(f, 'aid'), id]);
+  back(id, 'automations', 'Automation deleted');
+}
+export async function testAutomation(f: FormData) {
+  const id = s(f, 'id');
+  await requireProfile(id);
+  const auto = await one('select * from automations where id=$1 and profile_id=$2', [s(f, 'aid'), id]);
+  const email = s(f, 'email').toLowerCase();
+  if (!auto || !email) back(id, 'automations', 'Enter an email address for the test');
+  const payload: any = { email, name: 'Test Customer', status: auto.match_value ? auto.match_value.split(',')[0].trim() : undefined };
+  if (auto.match_field) payload[auto.match_field] = payload.status;
+  const r = await runAutomation(auto, payload);
+  back(id, 'automations', `Test ${r.status}: ${r.detail}`);
 }

@@ -188,6 +188,29 @@ alter table profiles add column if not exists kiosk_private boolean default fals
 alter table profiles add column if not exists kiosk_offer text;
 alter table profiles add column if not exists kiosk_fields jsonb default '{"first_name":"optional","last_name":"off","email":"optional","sms":"optional"}';
 create index if not exists events_qr_idx on events(qr_id);
+create table if not exists automations (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references profiles(id) on delete cascade,
+  name text not null,
+  source text not null default 'custom',
+  event text,
+  token text unique not null,
+  enabled boolean default true,
+  delay_hours int default 0,
+  followups boolean default true,
+  match_field text,
+  match_value text,
+  dedupe_days int default 30,
+  created_at timestamptz default now()
+);
+create table if not exists automation_runs (
+  id uuid primary key default gen_random_uuid(),
+  automation_id uuid not null references automations(id) on delete cascade,
+  status text,
+  detail text,
+  created_at timestamptz default now()
+);
+alter table profiles add column if not exists copy_review boolean default true;
 create table if not exists scans (
   id uuid primary key default gen_random_uuid(),
   org_id uuid references orgs(id) on delete set null,
