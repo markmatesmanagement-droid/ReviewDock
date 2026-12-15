@@ -10,6 +10,10 @@ export const SITES: Record<string, string> = {
   trustpilot: 'Trustpilot',
   clutch: 'Clutch',
   g2: 'G2',
+  agencyspotter: 'Agency Spotter',
+  goodfirms: 'GoodFirms',
+  designrush: 'DesignRush',
+  sortlist: 'Sortlist',
   other: 'Other',
 };
 
