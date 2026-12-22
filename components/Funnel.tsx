@@ -74,7 +74,7 @@ export default function Funnel(p: P) {
   const publicLinks = (
     <div className="sites">
       {p.links.map((l) => (
-        <a key={l.id} href={`/go/${p.short}/${l.id}?${[p.token && `t=${p.token}`, p.qr && `q=${p.qr}`].filter(Boolean).join('&')}`} {...(p.sameTab ? {} : { target: '_blank', rel: 'noopener' })}
+        <a key={l.id} href={`/go/${p.short}/${l.id}?${[p.token && `t=${p.token}`, p.qr && `q=${p.qr}`, p.ratingType === 'stars' && rating && `r=${rating}`].filter(Boolean).join('&')}`} {...(p.sameTab ? {} : { target: '_blank', rel: 'noopener' })}
           onClick={() => { if (p.copyReview && draft.trim()) { copyDraft(); } setOpened((o) => (o.includes(l.id) ? o : [...o, l.id])); }}>
           {p.copyReview && opened.includes(l.id) ? '\u2713 ' : ''}Review us on {l.label}</a>
       ))}
