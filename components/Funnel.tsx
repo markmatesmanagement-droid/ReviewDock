@@ -16,6 +16,7 @@ export default function Funnel(p: P) {
   const [err, setErr] = useState('');
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
+  const [opened, setOpened] = useState<string[]>([]);
   async function copyDraft() {
     try { await navigator.clipboard.writeText(draft); } catch { /* clipboard blocked: the text stays selected for manual copy */ }
     setCopied(true);
@@ -64,16 +65,18 @@ export default function Funnel(p: P) {
 
   const copyBox = p.copyReview ? (
     <div style={{ margin: '10px 0' }}>
-      <label>Write your review once here, then copy it</label>
+      <label>Write your review here</label>
       <textarea value={draft} onChange={(e) => { setDraft(e.target.value); setCopied(false); }} placeholder="Tell others about your experience..." />
-      <p className="small muted" style={{ margin: '6px 0' }}>Copy it, then open each site below and paste it there. Each site needs you to be signed in with your own account.</p>
+      <p className="small muted" style={{ margin: '6px 0' }}>Rate us above, then tap a site below. Your review is copied automatically each time, so on the site just paste it (press and hold, then Paste) and post. Each site needs you to be signed in, and most let you continue with Google.</p>
       <button type="button" className="small" disabled={!draft.trim()} onClick={copyDraft}>{copied ? 'Copied! Now pick a site below' : 'Copy my review'}</button>
     </div>
   ) : null;
   const publicLinks = (
     <div className="sites">
       {p.links.map((l) => (
-        <a key={l.id} href={`/go/${p.short}/${l.id}?${[p.token && `t=${p.token}`, p.qr && `q=${p.qr}`].filter(Boolean).join('&')}`} {...(p.sameTab ? {} : { target: '_blank', rel: 'noopener' })}>Review us on {l.label}</a>
+        <a key={l.id} href={`/go/${p.short}/${l.id}?${[p.token && `t=${p.token}`, p.qr && `q=${p.qr}`].filter(Boolean).join('&')}`} {...(p.sameTab ? {} : { target: '_blank', rel: 'noopener' })}
+          onClick={() => { if (p.copyReview && draft.trim()) { copyDraft(); } setOpened((o) => (o.includes(l.id) ? o : [...o, l.id])); }}>
+          {p.copyReview && opened.includes(l.id) ? '\u2713 ' : ''}Review us on {l.label}</a>
       ))}
       {!p.links.length && <span className="muted small">No public review links set up yet.</span>}
     </div>
@@ -103,11 +106,11 @@ export default function Funnel(p: P) {
   const body = (
     <>
       {picker}
+      {(rating === null || positive) && copyBox}
       {rating !== null && (positive ? (
         <div>
           <h3 className="center">Thank you! We are glad you had a good experience.</h3>
           <p className="center muted small">Would you share it publicly? It helps other customers find us.</p>
-          {copyBox}
           {publicLinks}
           <div className="or">or tell us privately</div>
           {privateForm}
