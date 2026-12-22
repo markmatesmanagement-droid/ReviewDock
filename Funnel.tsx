@@ -65,9 +65,9 @@ export default function Funnel(p: P) {
 
   const copyBox = p.copyReview ? (
     <div style={{ margin: '10px 0' }}>
-      <label>Write your review once here, then copy it</label>
+      <label>Write your review here</label>
       <textarea value={draft} onChange={(e) => { setDraft(e.target.value); setCopied(false); }} placeholder="Tell others about your experience..." />
-      <p className="small muted" style={{ margin: '6px 0' }}>Tap a site below. Your review is copied automatically each time, so on the site just paste it (press and hold, then Paste) and post. Each site needs you to be signed in, and most let you continue with Google.</p>
+      <p className="small muted" style={{ margin: '6px 0' }}>Rate us above, then tap a site below. Your review is copied automatically each time, so on the site just paste it (press and hold, then Paste) and post. Each site needs you to be signed in, and most let you continue with Google.</p>
       <button type="button" className="small" disabled={!draft.trim()} onClick={copyDraft}>{copied ? 'Copied! Now pick a site below' : 'Copy my review'}</button>
     </div>
   ) : null;
@@ -106,11 +106,11 @@ export default function Funnel(p: P) {
   const body = (
     <>
       {picker}
+      {(rating === null || positive) && copyBox}
       {rating !== null && (positive ? (
         <div>
           <h3 className="center">Thank you! We are glad you had a good experience.</h3>
           <p className="center muted small">Would you share it publicly? It helps other customers find us.</p>
-          {copyBox}
           {publicLinks}
           <div className="or">or tell us privately</div>
           {privateForm}
