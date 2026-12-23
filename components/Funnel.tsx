@@ -112,8 +112,6 @@ export default function Funnel(p: P) {
           <h3 className="center">Thank you! We are glad you had a good experience.</h3>
           <p className="center muted small">Would you share it publicly? It helps other customers find us.</p>
           {publicLinks}
-          <div className="or">or tell us privately</div>
-          {privateForm}
         </div>
       ) : (
         <div>
