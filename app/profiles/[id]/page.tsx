@@ -243,7 +243,7 @@ async function RequestsTab({ p, hid, sp }: any) {
                   <td>{c.source || '-'}</td>
                   <td>{c.last_rating ?? '-'}</td>
                   <td>{c.reqs}</td>
-                  <td><button formAction={A.deleteContact} name="contact_id" value={c.id} className="ghost small">Delete</button></td>
+                  <td><button formAction={A.deleteContact.bind(null, c.id)} className="ghost small">Delete</button></td>
                 </tr>
               ))}
               {!contacts.length && <tr><td colSpan={9} className="muted">{search ? 'No customers match your search.' : 'No contacts yet.'}</td></tr>}

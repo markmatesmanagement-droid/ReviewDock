@@ -143,11 +143,14 @@ export async function importContacts(f: FormData) {
   }
   back(id, 'requests', `Imported ${n} contact(s). Duplicates by email were skipped.`);
 }
-export async function deleteContact(f: FormData) {
+export async function deleteContact(contactId: string, f: FormData) {
   const id = s(f, 'id');
   await requireProfile(id);
-  await q('delete from contacts where id=$1 and profile_id=$2', [s(f, 'contact_id'), id]);
-  back(id, 'requests');
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const cid = contactId || s(f, 'contact_id');
+  if (!UUID.test(cid)) back(id, 'requests', 'Could not delete: contact not found. Refresh the page and try again.');
+  await q('delete from contacts where id=$1 and profile_id=$2', [cid, id]);
+  back(id, 'requests', 'Contact deleted');
 }
 export async function sendRequests(f: FormData) {
   const id = s(f, 'id');
